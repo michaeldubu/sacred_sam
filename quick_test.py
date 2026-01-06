@@ -1,13 +1,7 @@
 #!/usr/bin/env python3
 """Quick dimension test for SAAAM"""
 import sys
-import importlib.util
-
-script_path = "C:\\Users\\saaam\\OneDrive\\Desktop\\new_model-error-correcting.py"
-spec = importlib.util.spec_from_file_location("saaam_module", script_path)
-saaam_module = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(saaam_module)
-SAAAM = saaam_module.SAAAM
+from saaam import SAAAM
 
 print("Testing SAAAM with small dimensions...")
 
@@ -24,7 +18,7 @@ small_config = {
     'max_backward_steps': 2,
     'num_attention_layers': 1,  # Just 1 for testing
     'num_neural_layers': 1,     # Just 1 for testing
-    'evolution_interval': 10,
+    # No evolution_interval - system decides autonomously!
 }
 
 print("Initializing SAAAM with small config...")

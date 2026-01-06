@@ -1993,7 +1993,7 @@ class SAAAM:
             'max_backward_steps': 6,
             'num_attention_layers': 4,
             'num_neural_layers': 6,
-            'evolution_interval': 100,  # Evolve every 100 interactions
+            # No evolution_interval - system decides autonomously when to evolve!
         }
     
     def process_input(self, text: str, context: str = 'general') -> str:
@@ -2194,8 +2194,60 @@ class SAAAM:
         self.performance_metrics['concept_utilization'] = active_concepts / max_concepts
 
     def _check_evolution(self):
-        """Check if system should evolve"""
-        if self.performance_metrics['total_interactions'] % self.config['evolution_interval'] == 0:
+        """
+        TRULY autonomous evolution - system decides when it needs to evolve
+        based on its own intelligence, not a dumb counter
+        """
+        # Only check evolution after minimum interactions
+        if self.performance_metrics['total_interactions'] < 10:
+            return
+
+        # Assess current system state
+        metrics = self.performance_metrics
+        total = metrics['total_interactions']
+
+        # Calculate recent performance (last 20 interactions)
+        recent_success_rate = 0.0
+        if total >= 20:
+            # This is a simplification - in full implementation would track recent history
+            recent_success_rate = metrics['successful_interactions'] / total
+        else:
+            recent_success_rate = metrics['successful_interactions'] / total if total > 0 else 0.0
+
+        # Autonomous evolution triggers:
+        should_evolve = False
+        evolution_reason = []
+
+        # 1. Concept bank is getting saturated (>80% full)
+        if metrics['concept_utilization'] > 0.8:
+            should_evolve = True
+            evolution_reason.append("Concept bank saturated")
+
+        # 2. Success rate is declining (below 70%)
+        if recent_success_rate < 0.7 and total > 20:
+            should_evolve = True
+            evolution_reason.append("Performance declining")
+
+        # 3. Reasoning loops are increasing (system struggling)
+        if metrics['avg_reasoning_loops'] > 3.5:
+            should_evolve = True
+            evolution_reason.append("Excessive reasoning loops")
+
+        # 4. Pattern memory is getting full
+        if len(self.pattern_memory.patterns) > self.config['pattern_memory_capacity'] * 0.8:
+            should_evolve = True
+            evolution_reason.append("Pattern memory saturated")
+
+        # 5. Periodic baseline check (but much less frequent - every 500 interactions)
+        # This is a safety net, not the primary trigger
+        if total > 0 and total % 500 == 0:
+            should_evolve = True
+            evolution_reason.append("Periodic baseline check")
+
+        # Evolve if any trigger is hit
+        if should_evolve:
+            print(f"\n[AUTONOMOUS EVOLUTION TRIGGERED]")
+            print(f"Reason: {', '.join(evolution_reason)}")
             self._evolve_system()
 
     def _evolve_system(self):

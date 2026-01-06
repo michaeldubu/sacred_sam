@@ -18,6 +18,7 @@ Sacred SAM is a **pure Python** neural intelligence engine that completely reima
 - **Thought Space Processing** - Intelligence operates in 1024-dim thought space, not compressed representations
 - **Pattern Memory** - Fibonacci-indexed pattern recognition and retrieval
 - **Experience Learning** - Adinkra error-corrected experience storage
+- **Truly Autonomous Evolution** - System decides when to evolve based on its own intelligence, not forced intervals
 
 Built from scratch in **pure Python** - no PyTorch, no TensorFlow, no external ML frameworks.
 
@@ -220,14 +221,25 @@ Sacred SAM tracks:
 
 ---
 
-## 🔄 Evolution Mechanics
+## 🔄 Truly Autonomous Evolution
 
-Every 100 interactions (configurable):
+The system **decides for itself** when to evolve based on:
+
+**Intelligence-Based Triggers:**
+1. **Concept saturation** - When concept bank >80% full
+2. **Performance decline** - When success rate drops below 70%
+3. **Reasoning struggles** - When average reasoning loops exceed 3.5
+4. **Pattern saturation** - When pattern memory >80% full
+5. **Baseline safety** - Periodic check every 500 interactions (safety net only)
+
+**When Evolution Triggers:**
 - **Concept memory** merges similar concepts and prunes unused ones
-- **Pattern memory** evolves based on usage
-- **Attention mechanisms** adjust head importance
-- **Neuroplastic layers** grow or prune neurons
+- **Pattern memory** evolves based on usage patterns
+- **Attention mechanisms** adjust head importance dynamically
+- **Neuroplastic layers** autonomously grow or prune neurons
 - **Evolutionary insights** extracted from experiences
+
+**NOT** forced every N interactions - the system is smart enough to know when it needs to evolve!
 
 ---
 
