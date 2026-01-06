@@ -5,19 +5,14 @@ Verifies module structure and basic initialization
 """
 
 import sys
-import importlib.util
 
 print("="*70)
 print("SAAAM INTELLIGENCE - VALIDATION")
 print("="*70 + "\n")
 
 # Import SAAAM
-script_path = "C:\\Users\\saaam\\OneDrive\\Desktop\\new_model-error-correcting.py"
-spec = importlib.util.spec_from_file_location("saaam_module", script_path)
-saaam_module = importlib.util.module_from_spec(spec)
-
 try:
-    spec.loader.exec_module(saaam_module)
+    import saaam as saaam_module
     print("[OK] Module loaded successfully\n")
 except Exception as e:
     print(f"[ERROR] Failed to load module: {e}")

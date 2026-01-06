@@ -6,16 +6,9 @@ Demonstrates core functionality without interactive mode
 
 import sys
 import time
-import importlib.util
-
-# Import SAAAM from the file with hyphens in name
-script_path = "C:\\Users\\saaam\\OneDrive\\Desktop\\new_model-error-correcting.py"
-spec = importlib.util.spec_from_file_location("saaam_module", script_path)
-saaam_module = importlib.util.module_from_spec(spec)
 
 try:
-    spec.loader.exec_module(saaam_module)
-    SAAAM = saaam_module.SAAAM
+    from saaam import SAAAM
     print("[OK] SAAAM module imported successfully")
 except Exception as e:
     print(f"[ERROR] Failed to import SAAAM: {e}")
