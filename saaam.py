@@ -377,15 +377,37 @@ class ConceptMemoryBank:
         # Remove duplicates
         candidates = list(set(candidates))
 
-        # Compute similarities for candidates only (O(candidates) not O(all concepts))
+        # Compute similarities with LIFECYCLE SCORING (not just nearest!)
+        current_time = time.time()
         similarities = []
+
         for concept_id in candidates:
             if concept_id in self.concept_embeddings:
                 concept_emb = self.concept_embeddings[concept_id]
-                similarity = self.neural_core.dot_product(query_norm, concept_emb)
-                similarities.append((concept_id, similarity))
 
-        # Sort by similarity and return top_k
+                # Base similarity
+                similarity = self.neural_core.dot_product(query_norm, concept_emb)
+
+                # DIVERSITY PRESSURE: Penalize overused concepts
+                usage_count = self.concept_usage[concept_id]
+                avg_usage = sum(self.concept_usage.values()) / max(len(self.concept_usage), 1)
+                overuse_penalty = min(usage_count / max(avg_usage * 2, 1), 1.0)  # Cap at 1.0
+
+                # USAGE DECAY: Reward recently used concepts slightly
+                last_used = self.concept_timestamps.get(concept_id, 0)
+                age_hours = (current_time - last_used) / 3600
+                recency_bonus = 1.0 / (1.0 + age_hours / 24)  # Decay over days
+
+                # COMPOSITE SCORE: Similarity + diversity - overuse + recency
+                composite_score = (
+                    similarity * 0.7 +              # Primary: semantic match
+                    recency_bonus * 0.1 -            # Bonus: recently useful
+                    overuse_penalty * 0.2            # Penalty: overused concepts
+                )
+
+                similarities.append((concept_id, composite_score))
+
+        # Sort by composite score and return top_k
         similarities.sort(key=lambda x: x[1], reverse=True)
         return similarities[:top_k]
 
@@ -724,13 +746,26 @@ class AdaptiveAttention:
             for i in range(seq_len):
                 for j in range(seq_len):
                     if not mask[i][j]:
-                        attention_scores[i][j] = -float('inf')
-                        
-        # Softmax normalization
+                        attention_scores[i][j] = -1e9  # Large negative, not -inf
+
+        # Magnitude-based normalization (NOT softmax - preserves resonance!)
+        # Softmax enforces zero-sum competition and erases absolute magnitude
+        # Sacred geometry encodes resonance/phase - use magnitude normalization instead
         attention_probs = []
         for i in range(seq_len):
-            probs = self.neural_core.softmax(attention_scores[i])
-            attention_probs.append(probs)
+            row_scores = attention_scores[i]
+
+            # Sigmoid to get individual attention strengths (preserves magnitude meaning)
+            sigmoid_scores = [1.0 / (1.0 + math.exp(-s)) for s in row_scores]
+
+            # Normalize to sum to 1 for stable value aggregation
+            score_sum = sum(sigmoid_scores)
+            if score_sum > 0:
+                normalized = [s / score_sum for s in sigmoid_scores]
+            else:
+                normalized = [1.0 / seq_len] * seq_len  # Uniform if all zero
+
+            attention_probs.append(normalized)
             
         # Apply attention to values
         output = []
@@ -1440,37 +1475,43 @@ class ThoughtState:
         else:
             integrator_input = integrator_input[:expected_size]
             
-        # Attention-based integration
+        # Attention-based integration - OVER WORKERS, not features
+        num_workers = len(worker_outputs)
+
+        # Compute attention logits for each WORKER (not each feature!)
+        worker_attention_logits = []
+        for worker_idx in range(num_workers):
+            # Each worker gets a single attention score based on its full output
+            worker_output = worker_outputs[worker_idx]
+            # Compute worker importance using magnitude + sacred geometry
+            magnitude = sum(abs(x) for x in worker_output) / len(worker_output)
+            phi_factor = math.cos(worker_idx * self.geometry.phi)
+            logit = magnitude * (1.0 + 0.1 * phi_factor)
+            worker_attention_logits.append(logit)
+
+        # Sigmoid gating (NOT softmax - we want magnitude, not zero-sum competition)
+        worker_gates = [1.0 / (1.0 + math.exp(-logit)) for logit in worker_attention_logits]
+
+        # Normalize gates to sum to 1 for stable integration
+        gate_sum = sum(worker_gates)
+        if gate_sum > 0:
+            worker_gates = [g / gate_sum for g in worker_gates]
+
+        # Weighted combination - now axis-aligned!
+        integrated = [0.0] * self.thought_dim
+        for worker_idx, (output, gate) in enumerate(zip(worker_outputs, worker_gates)):
+            for i in range(min(len(output), self.thought_dim)):
+                integrated[i] += output[i] * gate
+
+        # Final output transformation with sacred activation
         integrator = self.thought_integrator
-        
-        attention_weights = []
-        for i in range(self.thought_dim):
-            weight = sum(integrator_input[j] * integrator['attention_weights'][j][i] 
-                        for j in range(expected_size))
-            attention_weights.append(weight)
-            
-        # Apply softmax to attention weights
-        attention_probs = self.neural_core.softmax(attention_weights)
-        
-        # Weighted combination
-        integrated = []
-        for i in range(self.thought_dim):
-            # Average worker outputs weighted by attention
-            worker_contribution = 0.0
-            for j, output in enumerate(worker_outputs):
-                if j < len(attention_probs):
-                    worker_contribution += output[i] * attention_probs[j]
-                    
-            integrated.append(worker_contribution)
-            
-        # Final output transformation
         final_output = []
         for i in range(self.thought_dim):
-            output_val = sum(integrated[j] * integrator['output_weights'][j][i] 
+            output_val = sum(integrated[j] * integrator['output_weights'][j][i]
                            for j in range(self.thought_dim))
             output_val += integrator['bias'][i]
             final_output.append(self.geometry.sacred_activation(output_val))
-            
+
         return final_output
     
     def _calculate_convergence(self, prev_thoughts: List[float], 
@@ -2059,17 +2100,35 @@ class BackwardReasoning:
                 best_backward_step = step
                 
         if best_backward_step and best_match_score > 0.3:
-            # Blend forward and backward reasoning
+            # Blend forward and backward reasoning with DAMPING (control theory fix)
             backward_vector = best_backward_step['step_vector']
-            confidence = best_backward_step['confidence']
-            
-            # Weighted combination
+            raw_confidence = best_backward_step['confidence']
+
+            # DAMPING MECHANISMS (prevent confidence drift):
+
+            # 1. Disagreement penalty - reduce confidence when forward/backward disagree
+            forward_norm = self.neural_core.normalize_vector(forward_thoughts)
+            backward_norm = self.neural_core.normalize_vector(backward_vector)
+            agreement = self.neural_core.dot_product(forward_norm, backward_norm)
+            disagreement_penalty = max(0.0, 1.0 - agreement)  # Higher penalty when they disagree
+
+            # 2. Temporal decay - older confidence should matter less
+            # (In full system would track step age; here use step number as proxy)
+            temporal_decay = 0.95  # 5% decay per use
+
+            # 3. Apply damping
+            damped_confidence = raw_confidence * temporal_decay * (1.0 - 0.3 * disagreement_penalty)
+
+            # 4. Hard cap - never let backward dominate more than 40%
+            damped_confidence = min(damped_confidence, 0.8)  # Max 40% backward influence
+
+            # Weighted combination with damped confidence
             integrated = []
             for i in range(min(len(forward_thoughts), len(backward_vector))):
-                forward_weight = 1.0 - confidence * 0.5  # Forward reasoning weight
-                backward_weight = confidence * 0.5      # Backward reasoning weight
-                
-                integrated_val = (forward_thoughts[i] * forward_weight + 
+                forward_weight = 1.0 - damped_confidence * 0.5  # Forward reasoning weight
+                backward_weight = damped_confidence * 0.5      # Backward reasoning weight (damped)
+
+                integrated_val = (forward_thoughts[i] * forward_weight +
                                 backward_vector[i] * backward_weight)
                 integrated.append(integrated_val)
                 
